@@ -1,0 +1,15 @@
+version: 2
+
+sources:
+  - name: retail_source
+    schema: raw
+    description: Raw tables loaded from the retail source database.
+
+    tables:
+      - name: categories
+      - name: customers
+      - name: addresses
+      - name: products
+      - name: orders
+      - name: order_items
+      - name: payments

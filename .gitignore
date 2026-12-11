@@ -1,0 +1,19 @@
+
+# Environment variables and secrets
+.env
+
+# Python virtual environments
+.venv/
+.venv313/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Logs
+*.log
+logs/
+
+# dbt generated files
+retail_analytics/target/
+retail_analytics/logs/

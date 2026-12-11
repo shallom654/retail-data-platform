@@ -1,0 +1,10 @@
+SELECT
+    payment_id,
+    order_id,
+    payment_method,
+    payment_status,
+    amount,
+    transaction_ref,
+    created_at,
+    updated_at
+FROM {{ source('retail_source', 'payments') }}
