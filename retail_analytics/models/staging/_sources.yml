@@ -1,3 +1,4 @@
+
 version: 2
 
 sources:
@@ -7,9 +8,50 @@ sources:
 
     tables:
       - name: categories
+        columns:
+          - name: category_id
+            tests:
+              - not_null
+              - unique
+
       - name: customers
+        columns:
+          - name: customer_id
+            tests:
+              - not_null
+              - unique
+
       - name: addresses
+        columns:
+          - name: address_id
+            tests:
+              - not_null
+              - unique
+
       - name: products
+        columns:
+          - name: product_id
+            tests:
+              - not_null
+              - unique
+
       - name: orders
+        columns:
+          - name: order_id
+            tests:
+              - not_null
+              - unique
+
       - name: order_items
+        columns:
+          - name: order_item_id
+            tests:
+              - not_null
+              - unique
+
       - name: payments
+        columns:
+          - name: payment_id
+            tests:
+              - not_null
+              - unique

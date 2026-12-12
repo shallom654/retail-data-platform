@@ -46,16 +46,22 @@ def get_watermark(engine, table_name):
 
     return result
 def extract_incremental(source_engine, table_name, watermark):
-    """Extract new or updated records from the source database."""
+    """Extract records while excluding future-dated timestamps."""
 
     if watermark is None:
-        query = text(f'SELECT * FROM shop."{table_name}"')
+        query = text(f"""
+            SELECT *
+            FROM shop."{table_name}"
+            WHERE updated_at <= CURRENT_TIMESTAMP
+        """)
         dataframe = pd.read_sql(query, source_engine)
+
     else:
         query = text(f"""
             SELECT *
             FROM shop."{table_name}"
             WHERE updated_at >= :watermark - INTERVAL '5 minutes'
+              AND updated_at <= CURRENT_TIMESTAMP
         """)
 
         dataframe = pd.read_sql(
@@ -71,25 +77,31 @@ def extract_incremental(source_engine, table_name, watermark):
 
     return dataframe
 
-
-
 def update_watermark(engine, table_name, dataframe):
-    """Save the latest successfully processed update timestamp."""
+    """Save the latest valid source update timestamp."""
 
     if dataframe.empty:
         return
 
-    latest_timestamp = pd.to_datetime(
-        dataframe["updated_at"], utc=True
-    ).max()
+    timestamps = pd.to_datetime(
+        dataframe["updated_at"],
+        utc=True,
+        errors="coerce"
+    )
 
-    if pd.isna(latest_timestamp):
+    timestamps = timestamps.dt.tz_localize(None)
+
+    current_time = pd.Timestamp.now(tz="UTC").tz_localize(None)
+
+    valid_timestamps = timestamps[
+        timestamps.notna() & (timestamps <= current_time)
+    ]
+
+    if valid_timestamps.empty:
+        print(f"No valid timestamps to update for {table_name}.")
         return
 
-    latest_timestamp = min(
-        latest_timestamp,
-        pd.Timestamp.now(tz="UTC")
-    ).tz_localize(None)
+    latest_timestamp = valid_timestamps.max()
 
     with engine.begin() as connection:
         connection.execute(
@@ -115,7 +127,10 @@ def update_watermark(engine, table_name, dataframe):
             }
         )
 
-
+    print(
+        f"Watermark updated for {table_name}: "
+        f"{latest_timestamp}"
+    )
 def upsert_table(engine, table_name, primary_key, dataframe):
     """Safely stage, upsert, and clean up records."""
 
