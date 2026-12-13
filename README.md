@@ -93,7 +93,7 @@ A future-timestamp anomaly affecting 15 source order-item records was identified
 
 See `docs/data_quality_report.md` for details.
 
-- dbt data tests: 18 passed, 0 failed.
+- dbt data tests: 22 passed, 0 failed
 
 ## 9. Business Analysis
 
