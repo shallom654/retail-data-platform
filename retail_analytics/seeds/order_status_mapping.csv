@@ -1,0 +1,9 @@
+original_status,normalized_status
+cancelled,cancelled
+COMPLETE,complete
+completed,completed
+Completed,completed
+pending,pending
+processing,processing
+refunded,refunded
+shipped,shipped
