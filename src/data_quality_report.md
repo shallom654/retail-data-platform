@@ -60,27 +60,45 @@ The source `shop.order_items` table contained:
 
 The 15 future-dated records shared a timestamp of approximately `2026-12-13 04:26:23 UTC`.
 
-These timestamps were also confirmed in the source database, indicating that the anomaly originated upstream rather than being introduced by the warehouse loader.
+These timestamps were also observed in the warehouse, indicating that the anomaly originated upstream rather than being introduced by the warehouse loader.
 
-The loader was adjusted to prevent the watermark from advancing beyond the current UTC time. The 15 records were successfully upserted into the warehouse.
+The loader was adjusted to exclude future-dated records from incremental extraction and prevent the watermark from advancing beyond the current UTC time.
 
-**Outstanding issue:** The source timestamps remain future-dated. The source data should be investigated and corrected by the data owner. The incremental loader should continue using a safe overlap and idempotent upsert strategy until the source timestamps are corrected.
+**Outstanding issue:** The source timestamps remain future-dated. The source data should be investigated and corrected by the data owner.
 
 ### 5. Incremental Load Validation
 
 The incremental loader was executed again after the initial extraction.
 
-- Tables without new or changed records returned zero extracted records.
-- The 15 future-dated `order_items` records were extracted and upserted.
+- The subsequent run extracted zero records across all seven tables.
 - The pipeline completed successfully.
-- The order-items watermark was capped at the current UTC time rather than being advanced into the future.
+- The loader retained its five-minute overlap strategy.
+- Primary-key upserts support repeatable processing without creating duplicate records.
+- Future-dated source records are excluded from eligible extraction until their timestamps become valid.
 
-### 6. Referential Integrity and Quality Conclusion
+This confirms that the subsequent run completed successfully without processing additional records.e.
 
-The tested primary-key and referential-integrity checks passed. The warehouse contains 7,565 loaded records across seven tables, with no orphan records found in the five tested relationships.
+### 6. Order Status Consistency
 
-One outstanding source-data anomaly remains: 15 future-dated `order_items` timestamps. This has been documented and the loader's watermark handling was adjusted to reduce the risk of incorrect incremental progress.
+An analysis of the 1,500 records in `raw.orders` identified eight distinct original status values.
 
+The observed values and record counts were:
+
+| Original status | Record count |
+|---|---:|
+| cancelled | 118 |
+| COMPLETE | 68 |
+| completed | 822 |
+| Completed | 69 |
+| pending | 85 |
+| processing | 126 |
+| refunded | 59 |
+| shipped | 153 |
+| **Total** | **1,500** |
+
+The values `completed` and `Completed` represent capitalization inconsistencies and normalize to the same lowercase value. However, `COMPLETE` is a different text value and may represent a separate business status.
+
+**Recommendation:** Standardize capitalization and whitespace during transformation, but confirm the intended business meaning of `COMPLETE` before mapping it to another status. Preserve the original source value for traceability.
 ### 7. Recommendations
 
 1. Investigate and correct the 15 future-dated timestamps in the source system.
