@@ -79,11 +79,28 @@ The Python extraction and loading pipeline was executed successfully.
 
 The initial extraction loaded 7,565 records across seven tables.
 
-A subsequent run extracted zero new records for unchanged tables and successfully processed 15 changed or future-dated order item records.
+A subsequent incremental run identified 15 order item records requiring processing. The upsert operation maintained the warehouse's unique order item IDs. The source timestamps remain subject to further investigation.
 
 The warehouse retained 3,651 unique order item IDs after processing.
 
-### 8. Conclusion
+### 8. dbt Data Quality Testing
+
+The dbt testing framework was executed against the retail source models.
+
+A total of 22 data tests were completed successfully:
+
+- Tests passed: 22
+- Tests failed: 0
+- Errors: 0
+- Skipped: 0
+
+The tests covered primary-key uniqueness, non-null constraints, and configured relationship checks across the source tables.
+
+These results indicate that all configured dbt tests passed at the time of execution.
+
+
+
+### 9. Conclusion
 
 The initial validation checks showed that:
 
