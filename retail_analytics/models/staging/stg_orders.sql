@@ -1,17 +1,22 @@
 SELECT
-    order_id,
-    customer_id,
-    shipping_address_id,
-    order_date,
+    orders.order_id,
+    orders.customer_id,
+    orders.shipping_address_id,
+    orders.order_date,
 
-    -- Preserve the original source status
-    status AS original_status,
+    orders.status AS original_status,
 
-    -- Standardize capitalization and whitespace
-    NULLIF(LOWER(TRIM(status)), '') AS normalized_status,
+    COALESCE(
+        status_map.normalized_status,
+        NULLIF(LOWER(TRIM(orders.status)), '')
+    ) AS normalized_status,
 
-    total_amount,
-    created_at,
-    updated_at
+    orders.total_amount,
+    orders.created_at,
+    orders.updated_at
 
-FROM {{ source('retail_source', 'orders') }}
+FROM {{ source('retail_source', 'orders') }} AS orders
+
+LEFT JOIN {{ ref('order_status_mapping') }} AS status_map
+    ON LOWER(TRIM(orders.status)) =
+       LOWER(TRIM(status_map.original_status))
