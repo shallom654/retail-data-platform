@@ -93,6 +93,8 @@ A future-timestamp anomaly affecting 15 source order-item records was identified
 
 See `docs/data_quality_report.md` for details.
 
+- dbt data tests: 18 passed, 0 failed.
+
 ## 9. Business Analysis
 
 Five SQL analyses were developed:
@@ -121,27 +123,15 @@ Never commit database passwords or secrets to version control.
 
 ## 12. Running the Pipeline
 
-From the project root, install dependencies:
+.\.venv313\Scripts\python.exe -m pip install -r requirements.txt
 
-```powershell
-pip install -r requirements.txt
-```
+.\.venv313\Scripts\python.exe -m src.load
 
-Run the extraction and loading pipeline:
+.\.venv313\Scripts\dbt.exe debug --project-dir .\retail_analytics
 
-```powershell
-python -m src.load
-```
+.\.venv313\Scripts\dbt.exe run --project-dir .\retail_analytics
 
-Run dbt:
-
-```powershell
-dbt debug --project-dir .\retail_analytics
-dbt run --project-dir .\retail_analytics
-dbt test --project-dir .\retail_analytics
-```
-
-Use the configured Python environment and database credentials before running the commands.
+.\.venv313\Scripts\dbt.exe test --project-dir .\retail_analytics
 
 ## 13. Conclusion
 

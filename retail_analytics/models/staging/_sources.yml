@@ -27,6 +27,11 @@ sources:
             tests:
               - not_null
               - unique
+          - name: customer_id
+            tests:
+              - relationships:
+                  to: source('retail_source', 'customers')
+                  field: customer_id
 
       - name: products
         columns:
@@ -34,6 +39,11 @@ sources:
             tests:
               - not_null
               - unique
+          - name: category_id
+            tests:
+              - relationships:
+                  to: source('retail_source', 'categories')
+                  field: category_id
 
       - name: orders
         columns:
@@ -41,6 +51,11 @@ sources:
             tests:
               - not_null
               - unique
+          - name: customer_id
+            tests:
+              - relationships:
+                  to: source('retail_source', 'customers')
+                  field: customer_id
 
       - name: order_items
         columns:
@@ -48,6 +63,11 @@ sources:
             tests:
               - not_null
               - unique
+          - name: order_id
+            tests:
+              - relationships:
+                  to: source('retail_source', 'orders')
+                  field: order_id
 
       - name: payments
         columns:
