@@ -91,7 +91,7 @@ Validation included:
 
 A future-timestamp anomaly affecting 15 source order-item records was identified and documented.
 
-See `docs/data_quality_report.md` for details.
+See `docs/data_quality.md` for details.
 
 - dbt data tests: 22 passed, 0 failed
 
@@ -105,13 +105,19 @@ Five SQL analyses were developed:
 4. Order status distribution.
 5. Payment method analysis.
 
-See `sql/business_analysis.sql`.
+See `sql/analysis_queries.sql`.
 
 ## 10. Project Documentation
 
 - `docs/architecture.md` — System architecture.
 - `docs/data_quality_report.md` — Data quality findings.
 - `sql/business_analysis.sql` — Business analysis queries.
+- `docs/warehouse_erd.md` — Warehouse entity relationship diagram.
+- `docs/dbt_lineage.png` — dbt model lineage screenshot.
+- `sql/analysis_queries.sql` — Five required business analysis queries
+- `docs/warehouse_erd.md` — Warehouse ERD source.
+- `docs/warehouse_erd.png` — Rendered warehouse ERD.
+- `docs/dbt_lineage.png` — dbt lineage screenshot.
 
 ## 11. Configuration
 
@@ -136,3 +142,63 @@ Never commit database passwords or secrets to version control.
 ## 13. Conclusion
 
 This project demonstrates an end-to-end retail data engineering workflow using Python, PostgreSQL and dbt, with incremental extraction, warehouse loading, transformation and SQL-based business analysis.
+
+
+## 14. dbt Transformation and Documentation
+
+The dbt project is located in `retail_analytics`.
+
+The project includes:
+- Seven staging models.
+- Analytical dimension and fact models.
+- An incremental model.
+- A seed for order-status mapping.
+- Data quality tests covering uniqueness, not-null constraints, relationships and accepted values.
+
+Run the transformations and tests:
+
+```powershell
+.\.venv313\Scripts\dbt.exe build --project-dir .\retail_analytics
+```
+
+Generate dbt documentation:
+
+```powershell
+.\.venv313\Scripts\dbt.exe docs generate --project-dir .\retail_analytics
+```
+
+The lineage screenshot is available at `docs/dbt_lineage.png`.
+
+## 15. Warehouse Data Model
+
+The warehouse ERD is documented in `docs/warehouse_erd.md`.
+
+The data model contains customer, product and date dimensions, together with order-item and payment facts.
+
+## 16. ETL Logging and Reliability
+
+ETL execution logs are stored in `logs/etl.log`.
+
+The pipeline implements:
+- Incremental extraction using watermarks.
+- Chunked source extraction.
+- Idempotent upserts.
+- Three extraction attempts with five-second retry delays.
+- Per-table row counts and execution logging.
+
+## 17. Data Quality Report
+
+See `docs/data_quality.md` for validation results and documented source-data anomalies.
+
+## 18. Required SQL Analysis
+
+The five capstone analytical queries are available in `sql/analysis_queries.sql`:
+
+1. Monthly revenue compared with the previous month.
+2. Top five products by revenue within each category.
+3. Customer lifetime value and customer tiers.
+4. Payment success rate by payment method.
+5. New versus returning customers each month.
+
+
+

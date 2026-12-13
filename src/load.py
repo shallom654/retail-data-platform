@@ -1,9 +1,36 @@
+
+import logging
+import time
+from pathlib import Path
+
 import pandas as pd
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
 
 from src.config import SOURCE_DB, WAREHOUSE_DB
 from src.extract import get_source_engine
+
+
+# --------------------------------------------------
+# Logging configuration
+# --------------------------------------------------
+
+LOG_DIR = Path(__file__).resolve().parent.parent / "logs"
+LOG_DIR.mkdir(parents=True, exist_ok=True)
+
+logging.basicConfig(
+    filename=LOG_DIR / "etl.log",
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s",
+    encoding="utf-8",
+)
+
+logger = logging.getLogger(__name__)
+
+
+# --------------------------------------------------
+# Database connections
+# --------------------------------------------------
 
 def get_warehouse_engine():
     """Create a connection to the local PostgreSQL warehouse."""
@@ -18,6 +45,12 @@ def get_warehouse_engine():
     )
 
     return create_engine(connection_url)
+
+
+# --------------------------------------------------
+# Watermark management
+# --------------------------------------------------
+
 def create_watermark_table(engine):
     """Create the ETL watermark tracking table."""
 
@@ -31,8 +64,9 @@ def create_watermark_table(engine):
 
     print("Watermark table is ready.")
 
+
 def get_watermark(engine, table_name):
-    """Retrieve the last successful ETL timestamp for a table."""
+    """Retrieve the last successful ETL timestamp."""
 
     with engine.connect() as connection:
         result = connection.execute(
@@ -45,48 +79,18 @@ def get_watermark(engine, table_name):
         ).scalar_one_or_none()
 
     return result
-def extract_incremental(source_engine, table_name, watermark):
-    """Extract records while excluding future-dated timestamps."""
 
-    if watermark is None:
-        query = text(f"""
-            SELECT *
-            FROM shop."{table_name}"
-            WHERE updated_at <= CURRENT_TIMESTAMP
-        """)
-        dataframe = pd.read_sql(query, source_engine)
-
-    else:
-        query = text(f"""
-            SELECT *
-            FROM shop."{table_name}"
-            WHERE updated_at >= :watermark - INTERVAL '5 minutes'
-              AND updated_at <= CURRENT_TIMESTAMP
-        """)
-
-        dataframe = pd.read_sql(
-            query,
-            source_engine,
-            params={"watermark": watermark},
-        )
-
-    print(
-        f"Extracted {len(dataframe)} records "
-        f"from {table_name}."
-    )
-
-    return dataframe
 
 def update_watermark(engine, table_name, dataframe):
     """Save the latest valid source update timestamp."""
 
-    if dataframe.empty:
+    if dataframe.empty or "updated_at" not in dataframe.columns:
         return
 
     timestamps = pd.to_datetime(
         dataframe["updated_at"],
         utc=True,
-        errors="coerce"
+        errors="coerce",
     )
 
     timestamps = timestamps.dt.tz_localize(None)
@@ -98,7 +102,9 @@ def update_watermark(engine, table_name, dataframe):
     ]
 
     if valid_timestamps.empty:
-        print(f"No valid timestamps to update for {table_name}.")
+        logger.warning(
+            "No valid timestamps to update for %s", table_name
+        )
         return
 
     latest_timestamp = valid_timestamps.max()
@@ -124,19 +130,102 @@ def update_watermark(engine, table_name, dataframe):
             {
                 "table_name": table_name,
                 "last_updated_at": latest_timestamp,
-            }
+            },
         )
 
-    print(
-        f"Watermark updated for {table_name}: "
-        f"{latest_timestamp}"
+    logger.info(
+        "Watermark updated for %s: %s",
+        table_name,
+        latest_timestamp,
     )
+
+
+# --------------------------------------------------
+# Incremental extraction with chunking and retries
+# --------------------------------------------------
+
+def extract_incremental(source_engine, table_name, watermark):
+    """Extract source records in chunks, retrying failures."""
+
+    if watermark is None:
+        query = text(f"""
+            SELECT *
+            FROM shop."{table_name}"
+            WHERE updated_at <= CURRENT_TIMESTAMP
+        """)
+        params = None
+
+    else:
+        query = text(f"""
+            SELECT *
+            FROM shop."{table_name}"
+            WHERE updated_at >= :watermark - INTERVAL '5 minutes'
+              AND updated_at <= CURRENT_TIMESTAMP
+        """)
+        params = {"watermark": watermark}
+
+    for attempt in range(1, 4):
+        try:
+            chunks = pd.read_sql(
+                query,
+                source_engine,
+                params=params,
+                chunksize=1000,
+            )
+
+            dataframes = list(chunks)
+
+            if dataframes:
+                dataframe = pd.concat(
+                    dataframes,
+                    ignore_index=True,
+                )
+            else:
+                dataframe = pd.DataFrame()
+
+            logger.info(
+                "Extracted %s rows from %s",
+                len(dataframe),
+                table_name,
+            )
+
+            print(
+                f"Extracted {len(dataframe)} records "
+                f"from {table_name}."
+            )
+
+            return dataframe
+
+        except Exception as error:
+            logger.exception(
+                "Extraction attempt %s failed for %s",
+                attempt,
+                table_name,
+            )
+
+            if attempt == 3:
+                raise
+
+            print(
+                f"Extraction attempt {attempt} failed for "
+                f"{table_name}. Retrying in 5 seconds..."
+            )
+
+            time.sleep(5)
+
+    raise RuntimeError(f"Extraction failed for {table_name}")
+
+
+# --------------------------------------------------
+# Idempotent warehouse upsert
+# --------------------------------------------------
+
 def upsert_table(engine, table_name, primary_key, dataframe):
     """Safely stage, upsert, and clean up records."""
 
     if dataframe.empty:
         print(f"No new or changed records for {table_name}.")
-        return
+        return 0
 
     staging_table = f"_stage_{table_name}"
 
@@ -168,7 +257,7 @@ def upsert_table(engine, table_name, primary_key, dataframe):
         {conflict_action}
     """)
 
-    # Keep staging, upsert, and cleanup in one transaction.
+    # Staging, upsert, and cleanup share one transaction.
     with engine.begin() as connection:
         dataframe.to_sql(
             name=staging_table,
@@ -185,10 +274,23 @@ def upsert_table(engine, table_name, primary_key, dataframe):
             text(f'DROP TABLE IF EXISTS raw."{staging_table}"')
         )
 
+    logger.info(
+        "Loaded %s rows into raw.%s",
+        len(dataframe),
+        table_name,
+    )
+
     print(
         f"Successfully upserted {len(dataframe)} "
         f"records into raw.{table_name}."
     )
+
+    return len(dataframe)
+
+
+# --------------------------------------------------
+# Source tables
+# --------------------------------------------------
 
 TABLES = {
     "categories": "category_id",
@@ -201,47 +303,106 @@ TABLES = {
 }
 
 
+# --------------------------------------------------
+# Main ETL process
+# --------------------------------------------------
+
 def main():
     """Run the retail data extraction and loading pipeline."""
 
-    source_engine = get_source_engine()
-    warehouse_engine = get_warehouse_engine()
+    run_start = time.time()
+
+    logger.info("========== ETL RUN STARTED ==========")
+
+    source_engine = None
+    warehouse_engine = None
 
     try:
+        source_engine = get_source_engine()
+        warehouse_engine = get_warehouse_engine()
+
         create_watermark_table(warehouse_engine)
+
+        total_read = 0
+        total_loaded = 0
 
         for table_name, primary_key in TABLES.items():
             print(f"\nProcessing {table_name}...")
 
-            watermark = get_watermark(
-                warehouse_engine,
-                table_name,
-            )
+            logger.info("Starting table: %s", table_name)
 
-            dataframe = extract_incremental(
-                source_engine,
-                table_name,
-                watermark,
-            )
+            try:
+                watermark = get_watermark(
+                    warehouse_engine,
+                    table_name,
+                )
 
-            upsert_table(
-                warehouse_engine,
-                table_name,
-                primary_key,
-                dataframe,
-            )
+                dataframe = extract_incremental(
+                    source_engine,
+                    table_name,
+                    watermark,
+                )
 
-            update_watermark(
-                warehouse_engine,
-                table_name,
-                dataframe,
-            )
+                rows_read = len(dataframe)
+                total_read += rows_read
+
+                rows_loaded = upsert_table(
+                    warehouse_engine,
+                    table_name,
+                    primary_key,
+                    dataframe,
+                )
+
+                total_loaded += rows_loaded
+
+                # Advance watermark only after successful loading.
+                update_watermark(
+                    warehouse_engine,
+                    table_name,
+                    dataframe,
+                )
+
+                logger.info(
+                    "Completed %s | Rows read: %s | Rows loaded: %s",
+                    table_name,
+                    rows_read,
+                    rows_loaded,
+                )
+
+            except Exception:
+                logger.exception(
+                    "ETL failed while processing table: %s",
+                    table_name,
+                )
+                raise
+
+        elapsed = round(time.time() - run_start, 2)
+
+        logger.info(
+            "ETL RUN COMPLETED | Rows read: %s | "
+            "Rows loaded: %s | Duration: %s seconds",
+            total_read,
+            total_loaded,
+            elapsed,
+        )
 
         print("\nRetail data pipeline completed successfully.")
+        print(f"Total rows read: {total_read}")
+        print(f"Total rows loaded: {total_loaded}")
+        print(f"Duration: {elapsed} seconds")
+
+    except Exception:
+        logger.exception("ETL RUN FAILED")
+        raise
 
     finally:
-        source_engine.dispose()
-        warehouse_engine.dispose()
+        if source_engine is not None:
+            source_engine.dispose()
+
+        if warehouse_engine is not None:
+            warehouse_engine.dispose()
+
+        logger.info("========== ETL RUN ENDED ==========")
 
 
 if __name__ == "__main__":
